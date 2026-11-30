@@ -1,8 +1,11 @@
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
-  name: devboard-list
+  name: observability-list
   namespace: argocd
+  finalizers:
+    # Foreground: ArgoCD waits for all resources to be fully deleted
+    - resources-finalizer.argocd.argoproj.io
 spec:
   # The list generator lets you enumerate a static set of elements (apps).
   generators:

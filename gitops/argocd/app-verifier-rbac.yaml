@@ -3,6 +3,10 @@ kind: Application
 metadata:
   name: app-verifier-rbac
   namespace: argocd
+  finalizers:
+    # Foreground: ArgoCD waits for all resources to be fully deleted
+    - resources-finalizer.argocd.argoproj.io
+
 spec:
   project: default
   source:
