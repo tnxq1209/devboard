@@ -3,9 +3,7 @@ kind: ApplicationSet
 metadata:
   name: observability-list
   namespace: argocd
-  finalizers:
-    # Foreground: ArgoCD waits for all resources to be fully deleted
-    - resources-finalizer.argocd.argoproj.io
+  
 spec:
   # The list generator lets you enumerate a static set of elements (apps).
   generators:
@@ -22,6 +20,9 @@ spec:
     metadata:
       # name template uses the element key 'app'
       name: '{{app}}'
+      finalizers:
+        # Foreground: ArgoCD waits for all resources to be fully deleted
+        - resources-finalizer.argocd.argoproj.io
     spec:
       project: default
       source:
