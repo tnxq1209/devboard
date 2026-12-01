@@ -1,277 +1,222 @@
-# DevBoard — Advanced (UI + Go + Postgres)
+# DevBoard — Cloud-Native DevOps Platform
 
-This is the same DevBoard UI as the `master` branch, but now the data comes
-from a **real backend** instead of fake in-memory data.
+A full-stack application deployed to Amazon EKS using Terraform, Docker, GitHub Actions, and Argo CD GitOps. The repository demonstrates an end-to-end delivery workflow, AWS infrastructure provisioning, Kubernetes operations, secrets integration, and an observability stack.
 
-Three pieces talk to each other:
+> **Project status:** Personal engineering / portfolio project. The documentation describes the repository snapshot and the implementation decisions recorded during development. It is not a claim of production certification, formal SLA, disaster-recovery readiness, or compliance.
 
-```
-browser  →  frontend (React)  →  backend (Go API)  →  database (Postgres)
-```
+## At a glance
 
-- **frontend** — the React app. It also forwards anything starting with `/api`
-  to the backend.
-- **backend** — a small Go program that reads and writes the database.
-- **database** — Postgres, with some example projects and tasks loaded on first
-  start.
+| Area | Implementation |
+|---|---|
+| Frontend | React + Vite, served by Nginx in the Kubernetes image |
+| Backend | Go + Gin |
+| AI service | Python application |
+| Database | PostgreSQL |
+| Containerization | Docker, multi-stage builds for frontend and Go backend |
+| Cloud | AWS, region configured as `ap-south-1` |
+| Kubernetes | Amazon EKS |
+| Infrastructure as Code | Terraform, split into infrastructure and add-ons states |
+| CI | GitHub Actions: tests, lint/quality checks, dependency and secret scanning |
+| Image security | Hadolint, Trivy, SBOM generation, Cosign keyless signing |
+| Image registry | Docker Hub |
+| CD / GitOps | Argo CD reconciles Kubernetes resources from Git |
+| Networking | Kubernetes Gateway API, Envoy Gateway, AWS load-balancing integration |
+| TLS | cert-manager and ACME issuer configuration |
+| DNS | ExternalDNS with Cloudflare |
+| Secrets | AWS Secrets Manager and External Secrets Operator |
+| Metrics | Prometheus and Grafana |
+| Logging | Loki and Grafana Alloy |
+| Tracing | OpenTelemetry Collector and Tempo |
 
-There's no login and no AI here on purpose. The whole point is to *see how the
-pieces connect*.
+## Architecture
 
----
+```mermaid
+flowchart TB
+    U[User / Browser] --> DNS[Cloudflare DNS]
+    DNS --> GW[AWS Load Balancer]
+    GW --> EG[Envoy Gateway]
+    EG --> FE[React frontend]
+    FE --> BE[Go API]
+    BE --> DB[(PostgreSQL)]
+    BE <--> AI[Python AI service]
 
-## What you need
+    subgraph AWS[AWS account / ap-south-1]
+      subgraph EKS[Amazon EKS]
+        GW
+        EG
+        FE
+        BE
+        DB
+        AI
+        ESO[External Secrets Operator]
+        MON[Prometheus and Grafana]
+        LOG[Loki and Alloy]
+        TRACE[OpenTelemetry Collector and Tempo]
+        ARGO[Argo CD]
+      end
+      SM[AWS Secrets Manager] --> ESO
+    end
 
-- **Docker** (with Docker Compose, which comes with Docker Desktop).
-- That's it. You do **not** need Node, Go, or Postgres installed — they all run
-  inside containers.
-
----
-
-## Part 1 — The manual way (do it by hand to understand it)
-
-Run all commands from this folder. We'll start the three pieces one by one, the
-hard way, so you can see exactly what Docker Compose does for you later.
-
-### Step 1: Create a network
-
-Containers can only find each other by name if they're on the **same network**.
-So first we make one:
-
-```bash
-docker network create devboard-net
-```
-
-### Step 2: Build the images
-
-The frontend and backend are *our* code, so we build an image for each. The
-database is not our code — it's the official Postgres image — so there's
-nothing to build for it.
-
-```bash
-docker build -t devboard-frontend ./frontend
-docker build -t devboard-backend ./backend
-```
-
-The first build downloads base images and compiles the code, so it can take a
-few minutes. Later builds are much faster.
-
-### Step 3: Run the database
-
-We name it `postgres`. The backend will look for it by that exact name. The
-`-v ./init/postgres:...` line loads the example data the first time it starts.
-
-```bash
-docker run -d --name postgres --network devboard-net \
-  -e POSTGRES_USER=devboard \
-  -e POSTGRES_PASSWORD=devboard \
-  -e POSTGRES_DB=devboard \
-  -v "$PWD/init/postgres":/docker-entrypoint-initdb.d:ro \
-  -p 5432:5432 \
-  postgres:16-alpine
+    GH[GitHub repository] --> CI[GitHub Actions CI]
+    CI --> REG[Docker Hub images]
+    CI --> MAN[Commit image digests to Git]
+    MAN --> ARGO
+    ARGO --> EKS
 ```
 
-### Step 4: Run the backend
+The diagram is a conceptual view. Confirm the current manifests and Argo CD Application sources before using it as an exact network-flow or deployment diagram.
 
-We name it `backend` (the frontend looks for this name). We also tell it how to
-reach the database with `POSTGRES_URL` — notice it uses the name `postgres`.
+## Delivery workflow
 
-```bash
-docker run -d --name backend --network devboard-net \
-  -e PORT=8080 \
-  -e POSTGRES_URL="postgres://devboard:devboard@postgres:5432/devboard?sslmode=disable" \
-  -p 8081:8080 \
-  devboard-backend
+1. A code change is pushed to `master`.
+2. GitHub Actions runs the configured quality, test, secret, dependency, and SonarQube jobs.
+3. The image workflow builds the frontend, backend, and AI service images.
+4. Trivy scans the images; the workflow generates SBOM artifacts and signs image digests with Cosign.
+5. The manifest workflow downloads the image digest artifacts and verifies the signatures.
+6. It updates the corresponding Kubernetes image references in Git and pushes the manifest commit.
+7. Argo CD detects the Git change and reconciles the cluster.
+8. The post-deployment workflow checks Argo CD sync/health and exercises the restricted verifier permissions.
+
+GitHub Actions builds and publishes the images; Argo CD is responsible for Kubernetes reconciliation. The workflow does not use GitHub Actions as the Kubernetes deployment engine.
+
+## Repository layout
+
+```text
+.
+├── .github/workflows/     CI, security, Terraform and verification workflows
+├── frontend/              React + Vite application
+├── backend/               Go + Gin API
+├── ai-service/            Python AI service
+├── init/postgres/         PostgreSQL initialization SQL
+├── k8s/                   Application Kubernetes resources
+├── gitops/                Argo CD Applications and platform GitOps resources
+├── observability/
+│   ├── metrics/           ServiceMonitors, Prometheus rules and dashboards
+│   ├── logging/           Loki, Alloy and logging dashboard configuration
+│   └── tracing/           Tempo and OpenTelemetry Collector configuration
+├── terraform/
+│   ├── backend-s3/        Bootstrap for the remote state bucket
+│   └── addons/            Cluster add-ons and supporting IAM
+├── scripts/               Kubernetes bootstrap script
+├── docker-compose.yml     Local frontend/backend/PostgreSQL stack
+├── Makefile               Local development shortcuts
+└── docs/                  Architecture, operations and engineering notes
 ```
 
-### Step 5: Run the frontend
+## Run locally
 
-It serves the app on port 4173 inside the container; we map it to 8080 on your
-machine.
+### Prerequisites
 
-```bash
-docker run -d --name frontend --network devboard-net \
-  -p 8080:4173 \
-  devboard-frontend
-```
+- Docker Engine
+- Docker Compose plugin
+- `make` (optional)
 
-### Step 6: Open it and check
-
-Open **http://localhost:8080** in your browser — you should see the DevBoard
-dashboard with some example tasks. (If the page shows an error for a second on
-first load, the backend is still starting up — just refresh.)
-
-Then check the wiring from the terminal:
-
-```bash
-curl http://localhost:8081/health                      # backend says OK
-curl "http://localhost:8080/api/tasks?project_id=1"    # app → backend → database
-```
-
-### Step 7: Stop and clean up
-
-```bash
-docker rm -f frontend backend postgres
-docker network rm devboard-net
-```
-
-### The one thing to remember: names
-
-The backend finds the database using the name `postgres` (see `POSTGRES_URL`).
-The frontend finds the backend using the name `backend` (see
-`frontend/vite.config.js`). So those container **names must match**, and they
-only work because everything is on the same `devboard-net` network.
-
-That's a lot of typing, and you have to start them in the right order. This is
-exactly the problem Docker Compose solves.
-
----
-
-## Part 2 — The easy way: Docker Compose
-
-Compose does everything from Part 1 — the network, the names, the order, the
-environment values — from one file (`docker-compose.yml`).
-
-First, create your settings file (one time only). Compose reads it to fill in
-passwords and ports, so the stack won't start without it:
+### Start
 
 ```bash
 cp .env.example .env
-```
-
-Then start everything with one command:
-
-```bash
+# Edit .env and replace demo credentials before using beyond local development.
+docker compose config
 docker compose up --build
 ```
 
-The first build can take a few minutes. When it's done, open
-**http://localhost:8080** in your browser.
+The checked-in Compose file describes the frontend, Go backend, and PostgreSQL services. It does not currently include the Python AI service.
 
-Stop it:
-
-```bash
-docker compose down
-```
-
-| Piece    | Open in browser / curl        | Notes                                   |
-| -------- | ----------------------------- | --------------------------------------- |
-| Frontend | http://localhost:8080         | the app; forwards `/api` to the backend |
-| Backend  | http://localhost:8081/health  | the Go API (the app uses it via `/api`) |
-| Postgres | localhost:5432                | user / password: `devboard` / `devboard`|
-
----
-
-## Part 3 — The shortcut: `make`
-
-You don't even have to remember the Compose commands. Run `make` to see what's
-available:
+Useful local commands:
 
 ```bash
-make           # list all commands
-make setup     # create your .env file (first time only)
-make up        # build and start everything
-make down      # stop everything
-make logs      # watch the logs
-make reset     # wipe the database and start fresh
-make smoke     # quick check that everything works
+make help
+make up
+make logs
+make ps
+make down
 ```
 
-`make up` creates `.env` for you automatically, so it's the simplest way to start.
+`make reset` runs `docker compose down -v` before starting again. This deletes named Compose volumes, including the local PostgreSQL data. Do not use it if you need to retain local database contents.
 
-> `make` is optional. It's already available on Linux and macOS (on macOS you may
-> need Xcode Command Line Tools: `xcode-select --install`). On Windows, either use
-> WSL or just run the `docker compose` commands from Part 2 directly.
+### Local ports
 
----
+The ports are controlled by `.env.example`. Check the Compose file and the actual container listening ports before relying on the host mappings. In the uploaded repository snapshot, the frontend Dockerfile uses Nginx on port 80 while the Compose frontend mapping targets container port 4173; this needs to be reconciled before presenting the Compose setup as a verified one-command local experience.
 
-## Settings live in `.env`
+## Infrastructure overview
 
-All the changeable values (passwords, ports) live in one file. The first time,
-copy the example:
+Terraform is split into two application states stored in an S3 backend:
 
-```bash
-cp .env.example .env     # or: make setup
-```
+| Configuration | State key | Responsibility |
+|---|---|---|
+| `terraform/` | `dev/terraform.tfstate` | VPC, EKS, node group, cluster IAM, EKS add-ons, storage configuration |
+| `terraform/addons/` | `dev/addons.tfstate` | EKS Blueprints add-ons, Helm releases, add-on IAM resources |
 
-`.env.example` is the template kept in git. Your real `.env` is ignored by git,
-so in a real project your secrets never get committed.
+`terraform/backend-s3/` is a separate bootstrap configuration used to create and secure the S3 backend bucket. It is not a third state for the application infrastructure.
 
----
+Read [Infrastructure](docs/INFRASTRUCTURE.md) before running Terraform. Never run `terraform destroy` against a shared or portfolio environment without reviewing the plan and understanding state ownership.
 
-## The API (for reference)
+## Kubernetes and GitOps
 
-The browser calls these as `/api/...`; the backend serves them at the root.
+- `k8s/` contains application workloads, Services, Gateway API resources, TLS resources, and External Secrets custom resources.
+- `gitops/argocd/` contains Argo CD Application and ApplicationSet definitions.
+- `gitops/` also contains cert-manager and Ollama resources.
+- Argo CD owns the resources it synchronizes. Avoid applying the same GitOps-managed manifests directly with `kubectl`, because doing so creates competing ownership paths.
 
-| Method | Path                      | What it does                          |
-| ------ | ------------------------- | ------------------------------------- |
-| GET    | `/projects`               | list projects                         |
-| POST   | `/projects`               | create a project                      |
-| GET    | `/tasks?project_id=N`     | list tasks in a project               |
-| POST   | `/tasks`                  | create a task                         |
-| PATCH  | `/tasks/:id`              | update a task (e.g. change status)    |
-| GET    | `/search?q=&project_id=N` | search tasks by title                 |
-| GET    | `/health`                 | health check                          |
+See [Kubernetes and GitOps](docs/KUBERNETES-GITOPS.md).
 
-## Folder layout
+## Observability
 
-```
-.
-├── docker-compose.yml   starts frontend + backend + postgres together
-├── Makefile             short commands (make up, make down, ...)
-├── .env.example         template for settings (copy to .env)
-├── frontend/            React app (Vite). Serves the UI, forwards /api
-├── backend/             Go API (main.go + Dockerfile)
-└── init/postgres/       schema + example data, loaded on first start
-```
+| Signal | Components | Repository guide |
+|---|---|---|
+| Metrics | Prometheus, Grafana, ServiceMonitors, PrometheusRules | [Metrics README](observability/metrics/README.md) |
+| Logs | Loki, Grafana Alloy, Grafana datasource/dashboard | [Logging README](observability/logging/README.md) |
+| Traces | OpenTelemetry Collector, Tempo, Grafana datasource | [Tracing README](observability/tracing/README.md) |
 
----
+Observability configuration and dashboards are maintained under `observability/`. See [Observability overview](docs/OBSERVABILITY.md).
 
-## CI/CD DevSecOps Setup
+## Documentation
 
-The repository contains GitHub Actions workflows configured with SonarQube (SAST) and OWASP ZAP (DAST) scanning.
+- [System architecture](docs/ARCHITECTURE.md)
+- [Infrastructure and Terraform](docs/INFRASTRUCTURE.md)
+- [CI/CD and supply-chain workflow](docs/CI-CD.md)
+- [Kubernetes and Argo CD GitOps](docs/KUBERNETES-GITOPS.md)
+- [Secrets and security](docs/SECURITY.md)
+- [Observability](docs/OBSERVABILITY.md)
+- [Operations and troubleshooting](docs/OPERATIONS.md)
+- [Contributing and change workflow](CONTRIBUTING.md)
+- [Terraform guide](terraform/README.md)
+- [GitOps guide](gitops/README.md)
+- [Kubernetes manifest guide](k8s/README.md)
+- [Scripts guide](scripts/README.md)
+- [Workflow guide](.github/workflows/README.md)
 
-### How to Install and Set Up SonarQube on EC2
+## Configuration and secrets
 
-To run your own self-hosted SonarQube server on your AWS EC2 instance:
+- `.env.example` contains local development defaults only. Replace demo values for any non-local use.
+- Never commit `.env`, access keys, API tokens, kubeconfigs, private keys, or unredacted secret values.
+- The EKS workloads obtain selected application secrets from AWS Secrets Manager through External Secrets Operator.
+- GitHub-to-AWS access should use the configured GitHub Actions OIDC role rather than long-lived AWS access keys.
+- Restrict the EKS public API endpoint CIDRs to trusted addresses.
 
-1. **Start the SonarQube Container**:
-   Ensure Docker is installed on your EC2 instance, then run:
-   ```bash
-   docker run -itd --name SonarQube-Server -p 9000:9000 sonarqube:community
-   ```
+See [Security](docs/SECURITY.md).
 
-2. **Access the Web Interface**:
-   - Make sure port `9000` is open in your **AWS EC2 Security Group** inbound rules.
-   - Access `http://<YOUR_EC2_PUBLIC_IP>:9000` in your browser.
-   - Log in using default credentials: Username: `admin` / Password: `admin` (you will be prompted to change it)
+## Known limitations and verification items
 
+These are intentionally documented rather than hidden:
 
-### How to configure SonarQube Secrets
+1. The root README in the uploaded repository was outdated; this README replaces its older three-component description.
+2. The uploaded `docker-compose.yml` maps the frontend to container port `4173`, but the current frontend Dockerfile runs Nginx on port `80`. Reconcile this before claiming the Compose workflow has been verified.
+3. The local Compose stack includes frontend, backend and PostgreSQL; the AI service is deployed through the Kubernetes configuration rather than the current Compose file.
+4. Terraform security scans include non-blocking settings (`soft_fail` / `continue-on-error`) in the checked-in workflow. A passing workflow does not mean every finding is fixed.
+5. The DAST workflow is manually dispatched and configured not to fail the action on ZAP findings. Treat it as an assessment workflow, not a release gate.
+6. Review the current bootstrap script and Argo CD ApplicationSet cascade behavior before using its delete action. Deletion of namespace-scoped and cluster-scoped resources has a wider blast radius than deleting one application.
+7. Verify all chart versions, action versions, image references, and cloud resource settings against the live repository and AWS account before reproducing the deployment.
 
-To enable SonarQube scanning in your GitHub Actions pipeline:
+## Project goals
 
-1. **Get the Host URL**:
-   - If using a self-hosted instance, your `SONAR_HOST_URL` is the URL where SonarQube is hosted (e.g., `http://your-sonarqube-ip:9000`).
-   - If using SonarCloud, use `https://sonarcloud.io`.
-2. **Generate a SonarQube Token**:
-   - In SonarQube: Go to your **Profile (User Icon) > My Account > Security**.
-   - Under **Generate Tokens**, enter a token name, select the **User Token** type, and click **Generate**.
-   - Copy the generated token string.
-3. **Add Secrets to GitHub**:
-   - Go to your GitHub Repository settings.
-   - Navigate to **Settings > Secrets and variables > Actions**.
-   - Add two Repository Secrets:
-     - `SONAR_TOKEN`: Paste the SonarQube token you copied.
-     - `SONAR_HOST_URL`: Paste your SonarQube server URL.
+This project is intended to demonstrate practical understanding of:
 
-### How to configure Docker Hub Credentials
-
-To allow the CI pipeline to build and push images to Docker Hub:
-1. Navigate to **Settings > Secrets and variables > Actions**.
-2. Under the **Variables** tab, add:
-   - `DOCKERHUB_USERNAME`: Your Docker Hub username.
-3. Under the **Secrets** tab, add:
-   - `DOCKERHUB_TOKEN`: A Personal Access Token (PAT) generated from Docker Hub.
-
-
+- Building and testing multi-service applications.
+- Containerizing services and publishing immutable image references.
+- Provisioning AWS infrastructure using Terraform.
+- Running application workloads on Amazon EKS.
+- Implementing GitOps using Argo CD.
+- Integrating cloud secrets with Kubernetes.
+- Collecting metrics, logs and distributed traces.
+- Applying security checks throughout the delivery lifecycle.
