@@ -76,7 +76,7 @@ do_apply() {
   apply_file "$ROOT_DIR/gitops/ollama/ollama-namespace.yaml"
 
   log "2/7 - Registering verifier RBAC Application"
-  apply "$ROOT_DIR/gitops/argocd/app-verifier-rbac.yaml"
+  apply_file "$ROOT_DIR/gitops/argocd/app-verifier-rbac.yaml"
 
   log "3/7 - Installing cert-manager resources"
   apply_file "$ROOT_DIR/gitops/cert-manager/cert-manager.yaml"
