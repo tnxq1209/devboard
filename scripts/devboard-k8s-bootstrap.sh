@@ -74,6 +74,7 @@ do_apply() {
   apply_file "$ROOT_DIR/k8s/namespace.yml"
   apply_file "$ROOT_DIR/gitops/cert-manager/namespace.yaml"
   apply_file "$ROOT_DIR/gitops/ollama/ollama-namespace.yaml"
+  apply_file "$ROOT_DIR/gitops/argocd/external-dns-namespace.yaml"
 
   log "2/7 - Registering verifier RBAC Application"
   apply_file "$ROOT_DIR/gitops/argocd/app-verifier-rbac.yaml"
