@@ -11,8 +11,8 @@ data "terraform_remote_state" "network" {
   backend = "s3"
 
   config = {
-    bucket = "devboard-tfstate-565905128295-ap-south-1"
+    bucket = "devboard-tfstate-565905128295-us-east-1"
     key    = "dev/terraform.tfstate"
-    region = "ap-south-1"
+    region = "us-east-1"
   }
 }

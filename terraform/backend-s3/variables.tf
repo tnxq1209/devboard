@@ -1,7 +1,7 @@
 variable "region" {
   description = "AWS region for DevBoard infrastructure."
   type        = string
-  default     = "ap-south-1"
+  default     = "us-east-1"
 }
 
 variable "bucket_name" {

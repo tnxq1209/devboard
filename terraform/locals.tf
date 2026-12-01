@@ -1,8 +1,8 @@
 locals {
   azs = [
-    "ap-south-1a",
-    "ap-south-1b",
-    "ap-south-1c",
+    "us-east-1a",
+    "us-east-1b",
+    "us-east-1c",
   ]
 
   public_subnets = [
