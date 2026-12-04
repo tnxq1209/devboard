@@ -109,7 +109,7 @@ module "eks" {
 
   access_entries = {
     github_actions_app_verifier = {
-      principal_arn = "arn:aws:iam::565905128295:role/devboard-terraform-github-actions"
+      principal_arn = aws_iam_role.github_actions.arn
       kubernetes_groups = [
         "devboard-app-verifier"
       ]

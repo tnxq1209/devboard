@@ -1,6 +1,6 @@
 
 resource "aws_iam_role" "eks_cluster" {
-  name = "test-eks-cluster-80db6fca9fe3da421d05e89507"
+  name = "${var.cluster_name}-cluster-80db6fca9fe3da421d05e89507"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

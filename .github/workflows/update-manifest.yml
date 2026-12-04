@@ -74,15 +74,15 @@ jobs:
           from pathlib import Path
 
           images = {
-              "gitops/devboard/ai-service-deployment.yml": (
+              "k8s/ai-service-deployment.yml": (
                   "tnxq1209/devboard-ai-service",
                   "image-digests/ai-service/digest-ai-service.txt",
               ),
-              "gitops/devboard/backend-deployment.yml": (
+              "k8s/backend-deployment.yml": (
                   "tnxq1209/devboard-backend",
                   "image-digests/backend/digest-backend.txt",
               ),
-              "gitops/devboard/frontend-deployment.yml": (
+              "k8s/frontend-deployment.yml": (
                   "tnxq1209/devboard-frontend",
                   "image-digests/frontend/digest-frontend.txt",
               ),

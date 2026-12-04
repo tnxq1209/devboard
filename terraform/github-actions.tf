@@ -1,5 +1,14 @@
-data "aws_iam_openid_connect_provider" "github_actions" {
+resource "aws_iam_openid_connect_provider" "github_actions" {
   url = "https://token.actions.githubusercontent.com"
+
+  client_id_list = [
+    "sts.amazonaws.com"
+  ]
+
+  tags = {
+    Project   = "devboard"
+    ManagedBy = "terraform"
+  }
 }
 
 resource "aws_iam_role" "github_actions" {
@@ -13,7 +22,7 @@ resource "aws_iam_role" "github_actions" {
         Effect = "Allow"
 
         Principal = {
-          Federated = data.aws_iam_openid_connect_provider.github_actions.arn
+          Federated = aws_iam_openid_connect_provider.github_actions.arn
         }
 
         Action = "sts:AssumeRoleWithWebIdentity"
