@@ -3,17 +3,11 @@ kind: EnvoyProxy
 metadata:
   name: devboard-proxy-config
   namespace: devboard
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
 spec:
   provider:
     type: Kubernetes
     kubernetes:
       envoyService:
         type: LoadBalancer
-        loadBalancerClass: service.k8s.aws/nlb
         externalTrafficPolicy: Cluster
-        annotations:
-          service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
-          service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: instance
 
