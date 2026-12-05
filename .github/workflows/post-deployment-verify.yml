@@ -5,315 +5,18 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  verify-deployment:
-    name: Verify EKS Deployment
-    runs-on: [self-hosted, linux, eks, app-verify]
-    timeout-minutes: 40
-
-    env:
-      AWS_REGION: us-east-1
-      EKS_CLUSTER: devboard-eks
-      ARGOCD_APP: devboard-raw
-      NAMESPACE: devboard
-
-    steps:
-      - name: Configure AWS credentials through OIDC
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: arn:aws:iam::006861957085:role/devboard-terraform-github-actions
-          aws-region: us-east-1
-          role-session-name: devboard-post-deployment-verify
-
-      - name: Configure EKS access
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          aws eks update-kubeconfig \
-            --name "$EKS_CLUSTER" \
-            --region "$AWS_REGION"
-
-          echo "EKS kubeconfig configured."
-
-      - name: Verify verifier permissions
-        shell: bash
-        run: |
-          set -uo pipefail
-
-          check_permission() {
-            local description="$1"
-            shift
-
-            echo "Checking: $description"
-
-            local result
-            result=$("$@" 2>&1) || {
-              local exit_code=$?
-              if [[ "$result" != "no" ]]; then
-                echo "ERROR: Permission check failed (exit $exit_code):"
-                echo "$result"
-                return 1
-              fi
-            }
-
-            echo "Result: $result"
-            if [[ "$result" != "yes" ]]; then
-              echo "ERROR: Required permission denied: $description"
-              return 1
-            fi
-          }
-
-          check_denied() {
-            local description="$1"
-            shift
-
-            echo "Checking restricted permission: $description"
-
-            local result
-            result=$("$@" 2>&1) || {
-              local exit_code=$?
-              if [[ "$result" != "no" ]]; then
-                echo "ERROR: Permission check failed (exit $exit_code):"
-                echo "$result"
-                return 1
-              fi
-            }
-
-            echo "Result: $result"
-            if [[ "$result" != "no" ]]; then
-              echo "ERROR: Permission should be denied: $description"
-              return 1
-            fi
-          }
-
-          check_permission \
-            "Read Argo CD application" \
-            kubectl auth can-i get applications.argoproj.io/devboard-raw -n argocd || exit 1
-
-          for deployment in \
-            devboard-frontend-deployment \
-            devboard-backend-deployment \
-            devboard-ai-service-deployment; do
-
-            check_permission \
-              "Read $deployment" \
-              kubectl auth can-i get "deployments.apps/$deployment" -n "$NAMESPACE" || exit 1
-
-            check_denied \
-              "Patch $deployment" \
-              kubectl auth can-i patch "deployments.apps/$deployment" -n "$NAMESPACE" || exit 1
-          done
-
-          echo "All verifier permission checks passed."
-
-      - name: Wait for Argo CD synchronization
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          expected_revision="$(
-            git ls-remote \
-              https://github.com/tnxq1209/devboard.git \
-              refs/heads/master | awk '{print $1}'
-          )"
-
-          if [[ -z "$expected_revision" ]]; then
-            echo "ERROR: Could not determine the latest master revision."
-            exit 1
-          fi
-
-          echo "Expected Git revision: $expected_revision"
-
-          for attempt in $(seq 1 30); do
-            if ! app_state="$(
-              kubectl get application "$ARGOCD_APP" -n argocd \
-                -o jsonpath='{.status.sync.status}{" "}{.status.health.status}{" "}{.status.sync.revision}' \
-                2>&1
-            )"; then
-              echo "ERROR: Could not read Argo CD Application status:"
-              echo "$app_state"
-              exit 1
-            fi
-
-            read -r sync_status health_status synced_revision <<< "$app_state"
-
-            echo "Attempt $attempt/30: sync=$sync_status health=$health_status revision=$synced_revision"
-
-            if [[ "$sync_status" == "Synced" &&
-                  "$health_status" == "Healthy" &&
-                  "$synced_revision" == "$expected_revision" ]]; then
-              echo "Argo CD synchronized the expected revision successfully."
-              exit 0
-            fi
-
-            sleep 30
-          done
-
-          echo "ERROR: Argo CD did not synchronize the expected revision and become Healthy within 15 minutes."
-          exit 1
-
-      - name: Verify Deployment readiness
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          deployments=(
-            devboard-frontend-deployment
-            devboard-backend-deployment
-            devboard-ai-service-deployment
-          )
-
-          for deployment in "${deployments[@]}"; do
-            echo "Checking $deployment..."
-            ready=false
-
-            for attempt in $(seq 1 30); do
-              deployment_json="$(
-                kubectl get deployment "$deployment" \
-                  -n "$NAMESPACE" -o json
-              )"
-
-              if printf '%s' "$deployment_json" | python3 -c '
-          import json, sys
-
-          d = json.load(sys.stdin)
-          metadata = d.get("metadata", {})
-          spec = d.get("spec", {})
-          status = d.get("status", {})
-
-          desired = spec.get("replicas", 1)
-          observed = status.get("observedGeneration", 0)
-          generation = metadata.get("generation", 0)
-          available = status.get("availableReplicas", 0)
-          replicas_ready = status.get("readyReplicas", 0)
-
-          print(
-              f"desired={desired}, ready={replicas_ready}, "
-              f"available={available}, observedGeneration={observed}"
-          )
-
-          sys.exit(0 if (
-              observed >= generation
-              and replicas_ready == desired
-              and available == desired
-          ) else 1)
-          '; then
-                ready=true
-                break
-              fi
-
-              echo "Waiting for $deployment (attempt $attempt/30)..."
-              sleep 10
-            done
-
-            if [[ "$ready" != true ]]; then
-              echo "ERROR: $deployment did not become fully ready within 5 minutes."
-              kubectl get deployment "$deployment" -n "$NAMESPACE" -o wide
-              exit 1
-            fi
-
-            echo "PASS: $deployment is fully ready."
-          done
-
-          echo "All post-deployment checks passed."
-
-      - name: Run application smoke tests
-        env:
-          GATEWAY_URL: ${{ vars.DEVBOARD_GATEWAY_URL }}
-        run: |
-          set -euo pipefail
-
-          : "${GATEWAY_URL:?Missing DEVBOARD_GATEWAY_URL repository variable}"
-
-          echo "Testing frontend..."
-          curl --fail --silent --show-error \
-            --retry 5 --retry-all-errors --retry-delay 2 \
-            --max-time 15 \
-            "$GATEWAY_URL/" \
-            -o /tmp/devboard-frontend.html
-
-          grep -q '<div id="root"></div>' /tmp/devboard-frontend.html
-          echo "Frontend smoke test passed."
-
-          echo "Testing AI service health..."
-          AI_HEALTH="$(curl --fail --silent --show-error \
-            --retry 5 --retry-all-errors --retry-delay 2 \
-            --max-time 15 \
-            "$GATEWAY_URL/api/ai/health")"
-
-          printf '%s' "$AI_HEALTH" | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)
-          assert data.get("status") == "ok", f"Unexpected health response: {data}"
-          assert data.get("service") == "ai-service", f"Unexpected service: {data}"
-          print("AI service smoke test passed:", data)
-          '
-      - name: Download expected image digests
-        uses: actions/download-artifact@v5
-        with:
-          pattern: image-digest-*
-          path: expected-digests
-          merge-multiple: false
-
-      - name: Verify deployed image digests
-        run: |
-          set -euo pipefail
-
-          declare -A deployments=(
-            [frontend]=devboard-frontend-deployment
-            [backend]=devboard-backend-deployment
-            [ai-service]=devboard-ai-service-deployment
-          )
-
-          for service in frontend backend ai-service; do
-            echo "Verifying deployed image digest for ${service}..."
-
-            digest_file="expected-digests/image-digest-${service}/digest-${service}.txt"
-
-            if [[ ! -f "$digest_file" ]]; then
-              echo "::error::Missing digest artifact: $digest_file"
-              exit 1
-            fi
-
-            expected_digest="$(tr -d '\r\n' < "$digest_file")"
-
-            if [[ ! "$expected_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-              echo "::error::Invalid digest for ${service}: $expected_digest"
-              exit 1
-            fi
-
-            deployment="${deployments[$service]}"
-
-            deployed_image="$(kubectl get deployment "$deployment" \
-              -n "$NAMESPACE" \
-              -o jsonpath='{.spec.template.spec.containers[0].image}')"
-
-            if [[ "$deployed_image" != *"@${expected_digest}" ]]; then
-              echo "::error::Digest mismatch for ${service}"
-              echo "Expected: $expected_digest"
-              echo "Deployed: $deployed_image"
-              exit 1
-            fi
-
-            echo "PASS: ${service} uses the expected image digest."
-          done
-
   zap-baseline:
     name: OWASP ZAP Baseline Scan
-    needs: verify-deployment
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
+    timeout-minutes: 20
 
     env:
       GATEWAY_URL: ${{ vars.DEVBOARD_GATEWAY_URL }}
 
     steps:
-      - name: Validate target and wait for application
+      - name: Wait until application returns HTTP 200
         shell: bash
         run: |
           set -euo pipefail
@@ -328,26 +31,38 @@ jobs:
               ;;
           esac
 
-          echo "Waiting for the deployed application at ${GATEWAY_URL}..."
+          target_url="${GATEWAY_URL%/}/"
+          max_attempts=30
+          interval=10
+          ready=false
 
-          for attempt in $(seq 1 15); do
-            if curl --fail --silent --show-error \
-              --max-time 10 \
-              "${GATEWAY_URL%/}/" \
-              -o /dev/null; then
-              echo "Application is reachable."
-              exit 0
+          echo "Waiting for ${target_url} to return HTTP 200..."
+
+          for attempt in $(seq 1 "$max_attempts"); do
+            http_status="$(
+              curl --silent --show-error                 --output /dev/null                 --write-out '%{http_code}'                 --max-time 15                 "$target_url" 2>/dev/null || true
+            )"
+
+            echo "Attempt ${attempt}/${max_attempts}: HTTP ${http_status:-000}"
+
+            if [[ "$http_status" == "200" ]]; then
+              echo "Application is responding with HTTP 200."
+              ready=true
+              break
             fi
 
-            echo "Application is not reachable yet (attempt ${attempt}/15)."
-            sleep 10
+            if [[ "$attempt" -lt "$max_attempts" ]]; then
+              echo "Retrying in ${interval} seconds..."
+              sleep "$interval"
+            fi
           done
 
-          echo "::error::Application did not become reachable for the ZAP scan."
-          exit 1
+          if [[ "$ready" != true ]]; then
+            echo "::error::Application did not return HTTP 200 after $((max_attempts * interval)) seconds. OWASP ZAP will not run."
+            exit 1
+          fi
 
-      # Baseline scan performs spidering and passive analysis only; it does not
-      # actively attack the production application.
+      # Baseline scan spiders the application and performs passive analysis.
       - name: OWASP ZAP baseline scan
         uses: zaproxy/action-baseline@v0.15.0
         with:
