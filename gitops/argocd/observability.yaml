@@ -31,6 +31,8 @@ spec:
         path: '{{path}}'
         directory:
           recurse: true # recurse to each subdirectory
+          # These are Helm values consumed by Terraform, not Kubernetes manifests.
+          exclude: '{alloy-values.yaml,loki-values.yaml}'
       destination:
         server: https://kubernetes.default.svc
         namespace: devboard

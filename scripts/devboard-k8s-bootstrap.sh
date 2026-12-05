@@ -74,7 +74,7 @@ do_apply() {
   apply_file "$ROOT_DIR/k8s/namespace.yml"
   apply_file "$ROOT_DIR/gitops/cert-manager/namespace.yaml"
   apply_file "$ROOT_DIR/gitops/ollama/ollama-namespace.yaml"
-  apply_file "$ROOT_DIR/gitops/argocd/external-dns-namespace.yaml"
+  apply_file "$ROOT_DIR/gitops/external-dns/external-dns-namespace.yaml"
 
   log "2/7 - Registering verifier RBAC Application"
   apply_file "$ROOT_DIR/gitops/argocd/app-verifier-rbac.yaml"
@@ -179,6 +179,7 @@ do_delete() {
   log "4/4 - Removing bootstrap namespaces"
   # Namespace deletion removes remaining namespaced resources in these namespaces.
   delete_file "$ROOT_DIR/gitops/ollama/ollama-namespace.yaml"
+  delete_file "$ROOT_DIR/gitops/external-dns/external-dns-namespace.yaml"
   delete_file "$ROOT_DIR/gitops/cert-manager/namespace.yaml"
   delete_file "$ROOT_DIR/k8s/namespace.yml"
 
