@@ -23,7 +23,7 @@ jobs:
       - name: Configure AWS credentials through OIDC
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: arn:aws:iam::565905128295:role/devboard-terraform-github-actions
+          role-to-assume: arn:aws:iam::006861957085:role/devboard-terraform-github-actions
           aws-region: ap-south-1
           role-session-name: devboard-post-deployment-verify
 
