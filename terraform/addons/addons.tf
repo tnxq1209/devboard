@@ -15,6 +15,10 @@ module "eks_blueprints_addons" {
       {
         name  = "vpcId"
         value = data.terraform_remote_state.network.outputs.vpc_id
+      },
+      {
+        name  = "enableServiceMutatorWebhook"
+        value = "false"
       }
     ]
   }
