@@ -13,14 +13,14 @@ A full-stack application deployed to Amazon EKS using Terraform, Docker, GitHub 
 | AI service | Python application |
 | Database | PostgreSQL |
 | Containerization | Docker, multi-stage builds for frontend and Go backend |
-| Cloud | AWS, region configured as `ap-south-1` |
+| Cloud | AWS, region configured as `us-east-1` |
 | Kubernetes | Amazon EKS |
 | Infrastructure as Code | Terraform, split into infrastructure and add-ons states |
 | CI | GitHub Actions: tests, lint/quality checks, dependency and secret scanning |
 | Image security | Hadolint, Trivy, SBOM generation, Cosign keyless signing |
 | Image registry | Docker Hub |
 | CD / GitOps | Argo CD reconciles Kubernetes resources from Git |
-| Networking | Kubernetes Gateway API, Envoy Gateway, AWS load-balancing integration |
+| Networking | Kubernetes Gateway API, Envoy Gateway, AWS Classic Load Balancer (CLB) |
 | TLS | cert-manager and ACME issuer configuration |
 | DNS | ExternalDNS with Cloudflare |
 | Secrets | AWS Secrets Manager and External Secrets Operator |
@@ -33,14 +33,14 @@ A full-stack application deployed to Amazon EKS using Terraform, Docker, GitHub 
 ```mermaid
 flowchart TB
     U[User / Browser] --> DNS[Cloudflare DNS]
-    DNS --> GW[AWS Load Balancer]
+    DNS --> GW[AWS Classic Load Balancer]
     GW --> EG[Envoy Gateway]
     EG --> FE[React frontend]
     FE --> BE[Go API]
     BE --> DB[(PostgreSQL)]
     BE <--> AI[Python AI service]
 
-    subgraph AWS[AWS account / ap-south-1]
+    subgraph AWS[AWS account / us-east-1]
       subgraph EKS[Amazon EKS]
         GW
         EG
@@ -120,7 +120,7 @@ docker compose config
 docker compose up --build
 ```
 
-The checked-in Compose file describes the frontend, Go backend, and PostgreSQL services. It does not currently include the Python AI service.
+The checked-in Compose file describes the frontend, Go backend, and PostgreSQL services. It does not currently include the Python AI service. The frontend host port maps to Nginx container port `80`.
 
 Useful local commands:
 
@@ -157,8 +157,9 @@ Read [Infrastructure](docs/INFRASTRUCTURE.md) before running Terraform. Never ru
 - `gitops/argocd/` contains Argo CD Application and ApplicationSet definitions.
 - `gitops/` also contains cert-manager and Ollama resources.
 - Argo CD owns the resources it synchronizes. Avoid applying the same GitOps-managed manifests directly with `kubectl`, because doing so creates competing ownership paths.
+- The current public entry point is an AWS Classic Load Balancer created for the Envoy proxy Service (`type: LoadBalancer`). The AWS Load Balancer Controller Service mutator webhook is disabled, and the Service has no NLB `loadBalancerClass` or NLB annotations. This is the selected fallback after the account rejected the attempted ELBv2 load-balancer creation.
 
-See [Kubernetes and GitOps](docs/KUBERNETES-GITOPS.md).
+See [Kubernetes and GitOps](docs/KUBERNETES-GITOPS.md) and [CLB migration notes](CLB-MIGRATION.md).
 
 ## Observability
 
@@ -198,15 +199,12 @@ See [Security](docs/SECURITY.md).
 
 ## Known limitations and verification items
 
-These are intentionally documented rather than hidden:
-
-1. The root README in the uploaded repository was outdated; this README replaces its older three-component description.
-2. The uploaded `docker-compose.yml` maps the frontend to container port `4173`, but the current frontend Dockerfile runs Nginx on port `80`. Reconcile this before claiming the Compose workflow has been verified.
-3. The local Compose stack includes frontend, backend and PostgreSQL; the AI service is deployed through the Kubernetes configuration rather than the current Compose file.
-4. Terraform security scans include non-blocking settings (`soft_fail` / `continue-on-error`) in the checked-in workflow. A passing workflow does not mean every finding is fixed.
-5. The DAST workflow is manually dispatched and configured not to fail the action on ZAP findings. Treat it as an assessment workflow, not a release gate.
-6. Review the current bootstrap script and Argo CD ApplicationSet cascade behavior before using its delete action. Deletion of namespace-scoped and cluster-scoped resources has a wider blast radius than deleting one application.
-7. Verify all chart versions, action versions, image references, and cloud resource settings against the live repository and AWS account before reproducing the deployment.
+1. The local Compose stack includes frontend, backend and PostgreSQL; the Python AI service is not included in Compose.
+2. Terraform security scans include non-blocking settings (`soft_fail` / `continue-on-error`). A passing workflow does not mean every finding is fixed.
+3. The DAST workflow is manually dispatched and configured not to fail the action on ZAP findings. Treat it as an assessment workflow, not a release gate.
+4. PostgreSQL backup/restore and persistent-volume recovery must be documented and tested before describing the platform as disaster-recovery ready.
+5. The bootstrap `delete` action removes Kubernetes workloads and namespaces, including persistent-volume claims. Review the warning and current context before using it.
+6. Verify chart versions, action versions, image references, and cloud resource settings against the live repository and AWS account before reproducing the deployment.
 
 ## Project goals
 

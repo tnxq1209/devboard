@@ -197,3 +197,14 @@ The only intended Terraform change is the addition of:
 to the existing `aws_load_balancer_controller.set` list.
 
 The Envoy Gateway version remains `v1.9.2`.
+
+
+## Final verified state (2026-12-05)
+
+The live Envoy proxy Service is a Kubernetes `LoadBalancer` Service in `envoy-gateway-system`. Its external hostname was identified through the AWS Classic ELB API as an internet-facing Classic Load Balancer (CLB), not an ELBv2 NLB. The Gateway `devboard-gateway-nlb` reports `PROGRAMMED=True` and advertises the same hostname. The cluster reports exactly one `LoadBalancer` Service, and the CLB target instances were reported `InService`. Both `devboard.site` and `www.devboard.site` were confirmed reachable over HTTPS.
+
+The Gateway's `-nlb` suffix is a historical Kubernetes resource name only. It does not describe the actual AWS load-balancer type. It is intentionally not renamed as part of this migration to avoid unnecessary Gateway recreation and coordinated HTTPRoute changes.
+
+The Terraform add-ons configuration keeps `enableServiceMutatorWebhook = false` for AWS Load Balancer Controller. The Envoy proxy Service has no NLB `loadBalancerClass` or NLB-specific annotations.
+
+See [Infrastructure](docs/INFRASTRUCTURE.md), [Architecture](docs/ARCHITECTURE.md), and [Operations](docs/OPERATIONS.md) for current operating details.
