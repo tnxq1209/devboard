@@ -300,3 +300,59 @@ jobs:
 
             echo "PASS: ${service} uses the expected image digest."
           done
+
+  zap-baseline:
+    name: OWASP ZAP Baseline Scan
+    needs: verify-deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    env:
+      GATEWAY_URL: ${{ vars.DEVBOARD_GATEWAY_URL }}
+
+    steps:
+      - name: Validate target and wait for application
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          : "${GATEWAY_URL:?Missing DEVBOARD_GATEWAY_URL repository variable}"
+
+          case "$GATEWAY_URL" in
+            https://*) ;;
+            *)
+              echo "::error::DEVBOARD_GATEWAY_URL must be an HTTPS URL."
+              exit 1
+              ;;
+          esac
+
+          echo "Waiting for the deployed application at ${GATEWAY_URL}..."
+
+          for attempt in $(seq 1 15); do
+            if curl --fail --silent --show-error \
+              --max-time 10 \
+              "${GATEWAY_URL%/}/" \
+              -o /dev/null; then
+              echo "Application is reachable."
+              exit 0
+            fi
+
+            echo "Application is not reachable yet (attempt ${attempt}/15)."
+            sleep 10
+          done
+
+          echo "::error::Application did not become reachable for the ZAP scan."
+          exit 1
+
+      # Baseline scan performs spidering and passive analysis only; it does not
+      # actively attack the production application.
+      - name: OWASP ZAP baseline scan
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: ${{ vars.DEVBOARD_GATEWAY_URL }}
+          cmd_options: "-m 2 -j -T 5"
+          fail_action: false
+          allow_issue_writing: false
+          artifact_name: zap-post-deployment-baseline
