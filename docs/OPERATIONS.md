@@ -75,6 +75,24 @@ Check:
 
 Do not expose Cloudflare tokens or certificate private keys when collecting diagnostics.
 
+### Envoy Gateway / Classic Load Balancer checks
+
+```bash
+kubectl get svc -n envoy-gateway-system -o wide
+kubectl get gateway -n devboard -o wide
+kubectl get svc -A --field-selector spec.type=LoadBalancer -o wide
+kubectl describe gateway devboard-gateway-nlb -n devboard
+```
+
+The current public endpoint is an AWS Classic Load Balancer created for the Envoy proxy Service. Do not use the ELBv2 API to identify this CLB; use the Classic ELB API:
+
+```bash
+aws elb describe-load-balancers --region us-east-1
+aws elb describe-instance-health --load-balancer-name <classic-lb-name> --region us-east-1
+```
+
+The Gateway's `PROGRAMMED` condition and the Service's external hostname should agree. A `404` from the raw load-balancer hostname can be expected because the HTTPRoutes match `devboard.site` and `www.devboard.site`; test with the intended Host header/domain instead.
+
 ## 6. External Secrets
 
 ```bash
@@ -92,6 +110,15 @@ Check the SecretStore readiness, AWS identity permissions, remote secret identif
 - Traces: confirm instrumentation/exporter endpoint, Collector receiver/exporter health and Tempo availability.
 
 ## 8. Safe cleanup
+
+The bootstrap script is `scripts/devboard-k8s-bootstrap.sh`:
+
+```bash
+./scripts/devboard-k8s-bootstrap.sh apply
+./scripts/devboard-k8s-bootstrap.sh delete
+```
+
+The `delete` action is destructive. It removes the observability ApplicationSet and generated Applications, Argo CD-managed workloads, directly applied prerequisite resources and bootstrap namespaces. Deleting the `devboard` namespace can delete the PostgreSQL PVC; the StorageClass uses a `Delete` reclaim policy, so the backing EBS volume may also be deleted. Back up data before proceeding.
 
 Before deleting Kubernetes resources:
 - Confirm the active cluster context.

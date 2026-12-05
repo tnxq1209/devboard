@@ -23,7 +23,7 @@ The local Compose file in this repository snapshot includes frontend, backend an
 
 ## 3. Request path
 
-The public application entry path is designed around DNS, an AWS load-balancing endpoint and Gateway API:
+The public application entry path uses Cloudflare DNS, an AWS Classic Load Balancer (CLB), Envoy Gateway and Kubernetes Gateway API:
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ flowchart LR
   G <--> A[Python AI Service]
 ```
 
-The exact listener, route match, backend references, TLS termination point and service ports are defined in the Kubernetes manifests. Inspect `k8s/gateway-nlb.yaml`, `k8s/gatewayclass.yaml`, `k8s/httproute.yml`, `k8s/http-redirect.yaml`, `k8s/envoy-proxy.yaml`, and the service/deployment files before changing traffic routing.
+The exact listener, route match, backend references, TLS termination point and service ports are defined in the Kubernetes manifests. Inspect `k8s/gateway.yaml`, `k8s/gatewayclass.yaml`, `k8s/httproute.yml`, `k8s/http-redirect.yaml`, `k8s/envoy-proxy.yaml`, and the service/deployment files before changing traffic routing.
 
 ## 4. Platform components
 
@@ -50,7 +50,7 @@ The exact listener, route match, backend references, TLS termination point and s
 | Container images | Docker Hub |
 | Deployment reconciliation | Argo CD |
 | Gateway | Kubernetes Gateway API and Envoy Gateway |
-| Load balancing | AWS load-balancing integration |
+| Load balancing | AWS Classic Load Balancer (CLB) created for the Envoy proxy Service |
 | DNS | ExternalDNS and Cloudflare |
 | TLS | cert-manager and ACME |
 | Cloud secrets | AWS Secrets Manager |
@@ -90,7 +90,7 @@ The deployment commit provides a link between source changes and the image refer
 
 - The VPC configuration enables a single NAT Gateway. This reduces cost compared with one NAT Gateway per Availability Zone but creates a shared availability and cross-AZ traffic dependency.
 - The EKS public API endpoint is enabled and restricted by CIDR configuration. Keep the allowed ranges narrow.
-- The checked-in node group defaults to one `t3.large` node with a maximum of three. This is a development/portfolio sizing choice, not proof of production capacity or high availability.
+- The checked-in node group defaults to `m7i-flex.large`, desired size 2, minimum 1 and maximum 4. This is a development/portfolio sizing choice, not proof of production capacity or high availability.
 - Prometheus retention and persistent volume sizes are finite. They should be tuned to workload volume and budget.
 - A single-node development cluster and single NAT Gateway should not be described as a highly available production design.
 
@@ -100,3 +100,19 @@ The deployment commit provides a link between source changes and the image refer
 - [CI/CD](CI-CD.md)
 - [Kubernetes and GitOps](KUBERNETES-GITOPS.md)
 - [Observability](OBSERVABILITY.md)
+
+## 10. Current ingress implementation
+
+The current cluster uses an AWS Classic Load Balancer as the external entry point for the Envoy proxy Service in `envoy-gateway-system`. The Service is `type: LoadBalancer` and does not set an NLB `loadBalancerClass` or NLB-specific annotations. The AWS Load Balancer Controller's Service mutator webhook is disabled in Terraform add-ons configuration, allowing the cluster's default Service load-balancer integration to provision the CLB.
+
+The Gateway resource is still named `devboard-gateway-nlb`. That is a historical resource name only; it does not mean the live endpoint is an NLB. Renaming the Gateway would require coordinated updates to HTTPRoute parent references and may recreate Gateway-managed resources, so the name is intentionally left unchanged.
+
+The live verification recorded for this deployment showed:
+- Envoy proxy Service type `LoadBalancer`.
+- Gateway `PROGRAMMED=True`.
+- Gateway address matching the Envoy Service external hostname.
+- Exactly one Kubernetes `LoadBalancer` Service in the cluster.
+- The external hostname identified by the AWS Classic ELB API as an internet-facing CLB.
+- Both `devboard.site` and `www.devboard.site` reachable over HTTPS.
+
+These are point-in-time checks, not a permanent health guarantee. Re-run the commands in [Operations](OPERATIONS.md) after infrastructure changes.

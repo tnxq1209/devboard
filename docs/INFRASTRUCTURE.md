@@ -77,11 +77,12 @@ The VPC currently uses one NAT Gateway (`single_nat_gateway = true`). This is a 
 `eks.tf` uses `terraform-aws-modules/eks/aws`. The checked-in defaults include:
 
 - Cluster name: `devboard-eks`
-- Region: `ap-south-1`
+- Region: `us-east-1`
 - Kubernetes version: `1.36`
-- Managed node instance type: `t3.large`
-- Desired/minimum node count: 1
-- Maximum node count: 3
+- Managed node instance type: `m7i-flex.large`
+- Desired node count: 2
+- Minimum node count: 1
+- Maximum node count: 4
 - Node root disk: 30 GiB gp3, encrypted
 - Public and private Kubernetes API endpoint access
 - Public endpoint CIDR allow-list
@@ -103,7 +104,7 @@ A `Delete` reclaim policy can delete the underlying EBS volume when the associat
 
 The checked-in add-ons configuration uses the EKS Blueprints Add-ons module and configures components including:
 
-- AWS Load Balancer Controller
+- AWS Load Balancer Controller (with `enableServiceMutatorWebhook = false`)
 - Cluster Autoscaler and its IAM role
 - kube-prometheus-stack (Prometheus and Grafana)
 - Envoy Gateway
@@ -158,3 +159,23 @@ Do not run both configurations from the same working directory. They have differ
 ## 9. CI checks
 
 The repository's Terraform workflow performs formatting and validation, TFLint, Checkov and Trivy configuration scanning. In the checked-in workflow, Checkov is configured with `soft_fail: true`, and the Trivy job uses `continue-on-error: true`. Therefore, those security scans report findings but are not strict merge/deployment gates in this snapshot.
+
+## 10. Public ingress: Classic Load Balancer fallback
+
+The current Envoy Gateway proxy Service is `type: LoadBalancer` in `envoy-gateway-system`. The AWS Load Balancer Controller Service mutator webhook is explicitly disabled in `terraform/addons/addons.tf`. The Service has no NLB-specific `loadBalancerClass` or annotations, and the live hostname was confirmed through the AWS Classic ELB API as an internet-facing Classic Load Balancer (CLB).
+
+This is an account-specific fallback: the attempted ELBv2 load-balancer creation was rejected by the AWS account. Do not describe the current endpoint as an ALB or NLB. The Gateway object's historical name (`devboard-gateway-nlb`) does not determine the actual AWS load-balancer type.
+
+Useful checks:
+
+```bash
+kubectl get svc -n envoy-gateway-system -o wide
+kubectl get gateway -n devboard -o wide
+kubectl get svc -A --field-selector spec.type=LoadBalancer -o wide
+
+# Use the exact load-balancer name parsed from the external hostname.
+aws elb describe-load-balancers --load-balancer-names <classic-lb-name> --region us-east-1
+aws elb describe-instance-health --load-balancer-name <classic-lb-name> --region us-east-1
+```
+
+The recorded live state had one Kubernetes `LoadBalancer` Service, a `PROGRAMMED=True` Gateway, and two CLB instances in `InService`. Confirm the state again after any Terraform, Envoy Gateway or Kubernetes Service changes.

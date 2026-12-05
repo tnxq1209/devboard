@@ -25,7 +25,7 @@ The `k8s/` directory includes:
 | `postgres-init.yml` | Database initialization configuration |
 | `configmap.yml` | Application configuration |
 | `gatewayclass.yaml` | GatewayClass resource |
-| `gateway-nlb.yaml` | Gateway resource and load-balancer integration |
+| `gateway.yaml` | Gateway resource and load-balancer integration |
 | `httproute.yml` | HTTP routing rules |
 | `http-redirect.yaml` | HTTP-to-HTTPS redirect configuration |
 | `envoy-proxy.yaml` | Envoy proxy configuration |
@@ -50,12 +50,12 @@ The ApplicationSet generates Applications from its configured generator/template
 
 ## 4. Bootstrap script
 
-`scripts/apply-devboard-k8s.sh` is intended to bridge the infrastructure and GitOps phases. It checks cluster access, prepares prerequisites, waits for required CRDs and External Secrets readiness, and registers Argo CD Applications.
+`scripts/devboard-k8s-bootstrap.sh` bridges the infrastructure and GitOps phases. It checks cluster access, prepares prerequisites, waits for required CRDs and External Secrets readiness, and registers Argo CD Applications.
 
-The script in the repository snapshot may differ from later working-copy updates. Before running or documenting a delete action, inspect the current script and verify:
+The script supports `apply` and `delete`. Before running `delete`, inspect the current script and verify:
 - `apply` and `delete` argument handling.
 - Interactive confirmation for destructive actions.
-- Correct deletion of the ApplicationSet and generated Applications.
+- The observability ApplicationSet is deleted before its generated Applications so it cannot recreate them during cleanup.
 - Cascading finalizer behavior.
 - Removal of direct resources in reverse dependency order.
 - Protection of Terraform-managed AWS infrastructure and persistent data.
@@ -80,11 +80,13 @@ The application should consume the resulting Kubernetes Secret through the relev
 
 ## 7. Networking and TLS
 
-The repository configures Kubernetes Gateway API resources and Envoy Gateway. The AWS load-balancing integration provides the external entry point. HTTPRoute resources describe how requests are directed to Services.
+The repository configures Kubernetes Gateway API resources and Envoy Gateway. The current external entry point is an AWS Classic Load Balancer (CLB) provisioned for the Envoy proxy Service in `envoy-gateway-system`. The Service is `type: LoadBalancer`; it has no NLB `loadBalancerClass` or NLB-specific annotations. Terraform disables the AWS Load Balancer Controller Service mutator webhook.
+
+The Gateway is named `devboard-gateway-nlb` for historical reasons. Its live address was confirmed to be a CLB hostname; do not infer the AWS load-balancer type from the Kubernetes Gateway name. HTTPRoute resources describe how requests are directed to Services.
 
 cert-manager manages certificate resources using the configured ACME ClusterIssuer. Verify the solver type, issuer contact details, DNS/HTTP challenge configuration and Cloudflare permissions in the current manifests before describing the exact certificate validation flow.
 
-ExternalDNS watches the configured Gateway API resources and updates DNS records through Cloudflare according to its domain and annotation filters.
+ExternalDNS watches `gateway-httproute` resources and updates DNS records through Cloudflare. It is restricted to `devboard.site`, filtered by `external-dns.kubernetes.io/manage=true`, uses TXT ownership with owner ID `devboard-eks-external-dns`, and uses `upsert-only` policy. The configured TXT prefix is `cname-`. Keep the policy `upsert-only` unless you deliberately intend ExternalDNS to delete records it no longer observes.
 
 ## 8. Useful commands
 
@@ -123,3 +125,15 @@ kubectl get externalsecrets,clustersecretstores -A
 7. For storage, inspect PVC, PV, StorageClass and EBS CSI controller events.
 8. For secrets, inspect ExternalSecret and SecretStore readiness without printing secret values.
 9. For TLS/DNS, inspect Certificate, CertificateRequest, Order/Challenge, Gateway and ExternalDNS logs.
+
+## 10. Current ingress verification
+
+The recorded live verification showed the Envoy proxy Service and Gateway exposing the same CLB hostname, Gateway `PROGRAMMED=True`, and only one Kubernetes Service of type `LoadBalancer`.
+
+```bash
+kubectl get svc -n envoy-gateway-system -o wide
+kubectl get gateway -n devboard -o wide
+kubectl get svc -A --field-selector spec.type=LoadBalancer -o wide
+```
+
+The AWS Classic ELB API (not the ELBv2 API) identified the hostname as an internet-facing Classic Load Balancer. Both `devboard.site` and `www.devboard.site` were subsequently confirmed reachable over HTTPS. These are point-in-time results; repeat the checks after ingress changes.
