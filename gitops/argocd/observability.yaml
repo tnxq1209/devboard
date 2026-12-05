@@ -3,26 +3,21 @@ kind: ApplicationSet
 metadata:
   name: observability-list
   namespace: argocd
-  
 spec:
-  # The list generator lets you enumerate a static set of elements (apps).
   generators:
-    - list:
-        elements:
-          - app: observability-metrics
-            path: observability/metrics
-          - app: observability-logging
-            path: observability/logging
-          - app: observability-tracing
-            path: observability/tracing
-  # Template that will be used to generate individual Application CRs
+  - list:
+      elements:
+      - app: observability-metrics
+        path: observability/metrics
+      - app: observability-logging
+        path: observability/logging
+      - app: observability-tracing
+        path: observability/tracing
   template:
     metadata:
-      # name template uses the element key 'app'
       name: '{{app}}'
       finalizers:
-        # Foreground: ArgoCD waits for all resources to be fully deleted
-        - resources-finalizer.argocd.argoproj.io
+      - resources-finalizer.argocd.argoproj.io
     spec:
       project: default
       source:
@@ -30,9 +25,8 @@ spec:
         targetRevision: master
         path: '{{path}}'
         directory:
-          recurse: true # recurse to each subdirectory
-          # These are Helm values consumed by Terraform, not Kubernetes manifests.
-          exclude: '{alloy-values.yaml,loki-values.yaml}'
+          recurse: true
+          exclude: '**/*-values.yaml'
       destination:
         server: https://kubernetes.default.svc
         namespace: devboard
