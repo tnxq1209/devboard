@@ -18,7 +18,7 @@ spec:
       containers:
       - name: devboard-frontend
         # ":ai" includes the AI Assistant page (rebuilt image).
-        image: tnxq1209/devboard-frontend@sha256:089b855617c6d075c7fa6462c647cd0e95e2c2758c8bb4a33cd8380bbc9ed2f6
+        image: tnxq1209/devboard-frontend@sha256:41aea2302625f6e82ad332c59acf1ff7b531c5d5b9ed8eeafffa56fb4dbe9428
         ports:
         - containerPort: 80
         livenessProbe:
