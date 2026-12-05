@@ -2,8 +2,8 @@
 #
 # DevBoard Kubernetes bootstrap
 # Usage:
-#   ./scripts/apply-devboard-k8s.sh apply
-#   ./scripts/apply-devboard-k8s.sh delete
+#   ./scripts/devboard-k8s-bootstrap.sh apply
+#   ./scripts/devboard-k8s-bootstrap.sh delete
 #
 # Prerequisites:
 # - kubectl configured for the target EKS cluster
@@ -32,8 +32,8 @@ delete_file() { "$KUBECTL" delete -f "$1" --ignore-not-found=true --wait=true; }
 usage() {
   cat <<'EOF'
 Usage:
-  ./scripts/apply-devboard-k8s.sh apply
-  ./scripts/apply-devboard-k8s.sh delete
+  ./scripts/devboard-k8s-bootstrap.sh apply
+  ./scripts/devboard-k8s-bootstrap.sh delete
 
 Actions:
   apply   Create prerequisites and register Argo CD Applications.
@@ -54,7 +54,7 @@ log "Checking cluster connectivity"
 
 # Delete an Argo CD Application and cascade deletion to the resources it owns.
 # The resources finalizer asks the Argo CD application controller to remove
-# managed resources before the itops/verifier_rbac/"Application itself is removed.
+# managed resources before the Application itself is removed.
 delete_argocd_app() {
   local app="$1"
 
@@ -152,7 +152,14 @@ do_delete() {
     die "Deletion requires an interactive terminal for confirmation."
   fi
 
-  log "1/4 - Deleting Argo CD Applications (with cascading resource deletion)"
+  log "1/5 - Removing the observability ApplicationSet"
+  # Remove the generator first; otherwise it can recreate generated Applications
+  # while the cleanup loop is deleting them.
+  if "$KUBECTL" get applicationset observability-list -n argocd >/dev/null 2>&1; then
+    "$KUBECTL" delete applicationset observability-list -n argocd --wait=true
+  fi
+
+  log "2/5 - Deleting Argo CD Applications (with cascading resource deletion)"
   # Delete the application that owns k8s/ first, before removing its dependencies.
   delete_argocd_app "devboard-raw"
   delete_argocd_app "external-dns"
@@ -161,22 +168,26 @@ do_delete() {
   delete_argocd_app "observability-tracing"
   delete_argocd_app "ollama"
   delete_argocd_app "external-secrets"
+
+  # ClusterIssuer is applied directly by this script and must be removed while
+  # the cert-manager CRD still exists.
+  delete_file "$ROOT_DIR/gitops/cert-manager/clusterissuer.yaml"
   delete_argocd_app "cert-manager"
 
-  log "2/4 - Removing directly applied External Secrets resources"
+  log "3/5 - Removing directly applied External Secrets resources"
   delete_file "$ROOT_DIR/k8s/external-secrets/postgres-external-secret.yaml"
   delete_file "$ROOT_DIR/k8s/external-secrets/cloudflare-external-secret.yaml"
   delete_file "$ROOT_DIR/k8s/external-secrets/cluster-secret-store.yaml"
 
-  log "3/4 - Removing directly applied Ollama resources"
+  log "4/5 - Removing directly applied Ollama resources"
   delete_file "$ROOT_DIR/gitops/ollama/ollama-deployment.yaml"
   delete_file "$ROOT_DIR/gitops/ollama/ollama-service.yaml"
   delete_file "$ROOT_DIR/gitops/ollama/ollama-pvc.yaml"
 
-  log "4/5 - Removing App Verifier RBAC."
+  log "5/5 - Removing App Verifier RBAC."
   delete_file "$ROOT_DIR/gitops/argocd/app-verifier-rbac.yaml"
 
-  log "4/4 - Removing bootstrap namespaces"
+  log "Final - Removing bootstrap namespaces"
   # Namespace deletion removes remaining namespaced resources in these namespaces.
   delete_file "$ROOT_DIR/gitops/ollama/ollama-namespace.yaml"
   delete_file "$ROOT_DIR/gitops/external-dns/external-dns-namespace.yaml"

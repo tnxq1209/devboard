@@ -2,7 +2,7 @@
 
 Scripts in this directory automate repeatable cluster operations.
 
-## `apply-devboard-k8s.sh`
+## `devboard-k8s-bootstrap.sh`
 
 The bootstrap script prepares Kubernetes prerequisites and registers Argo CD Applications. It checks cluster connectivity, creates required namespaces, installs/awaits prerequisite CRDs, configures External Secrets resources, waits for synchronization and registers the relevant GitOps Applications.
 
@@ -14,7 +14,14 @@ The repository snapshot supplied for this documentation contains the apply-only 
 - Interactive confirmation for destructive operations.
 - No deletion of Terraform-managed AWS infrastructure.
 
-Never run a delete action without confirming the current Kubernetes context and understanding the resources it will remove.
+Run from the repository root and confirm the current Kubernetes context before using either action:
+
+```bash
+./scripts/devboard-k8s-bootstrap.sh apply
+./scripts/devboard-k8s-bootstrap.sh delete
+```
+
+Never run `delete` without understanding the resources and persistent data it will remove.
 
 ## `terraform/eks-dashboards.sh`
 
