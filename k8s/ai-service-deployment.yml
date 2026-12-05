@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: devboard-ai-service
-          image: tnxq1209/devboard-ai-service@sha256:4e94b23fbd55ad3a6b6d77c2e3c57c48712073b925d9b46b96d08ae884944018
+          image: tnxq1209/devboard-ai-service@sha256:6756e9dcd87b33117f31d945090690bd88add8e45d292f86cbab899d7e154941
           ports:
             - containerPort: 3005
           env:
