@@ -1,6 +1,9 @@
 # Stage 1: Build the React application
 FROM node:24-alpine AS builder
 
+RUN apk update && \
+    apk upgrade --no-cache
+
 WORKDIR /app
 
 COPY package.json package-lock.json ./
