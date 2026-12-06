@@ -2,8 +2,8 @@
 #
 # DevBoard Kubernetes bootstrap
 # Usage:
-#   ./scripts/devboard-k8s-bootstrap.sh apply
-#   ./scripts/devboard-k8s-bootstrap.sh delete
+#   ./scripts/apply-devboard-k8s.sh apply
+#   ./scripts/apply-devboard-k8s.sh delete
 #
 # Prerequisites:
 # - kubectl configured for the target EKS cluster
@@ -21,7 +21,8 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 KUBECTL="${KUBECTL:-kubectl}"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-300s}"
-APP_WAIT_TIMEOUT="${APP_WAIT_TIMEOUT:-600s}"
+APP_WAIT_TIMEOUT="${APP_WAIT_TIMEOUT:-900s}"
+CRD_WAIT_INTERVAL="${CRD_WAIT_INTERVAL:-5}"
 ACTION="${1:-}"
 
 log() { printf '\n[DevBoard] %s\n' "$*"; }
@@ -29,11 +30,50 @@ die() { printf '\n[ERROR] %s\n' "$*" >&2; exit 1; }
 apply_file() { "$KUBECTL" apply -f "$1"; }
 delete_file() { "$KUBECTL" delete -f "$1" --ignore-not-found=true --wait=true; }
 
+# Argo CD Applications reconcile asynchronously. A CRD may not exist yet when
+# the Application is first created, so poll for both existence and Established.
+wait_for_crds() {
+  local timeout_seconds="${APP_WAIT_TIMEOUT%s}"
+  local deadline=$(( $(date +%s) + timeout_seconds ))
+  local crd condition all_established remaining
+
+  log "Waiting up to ${APP_WAIT_TIMEOUT} for CRDs: $*"
+  while true; do
+    all_established=true
+
+    for crd in "$@"; do
+      if ! "$KUBECTL" get crd "$crd" >/dev/null 2>&1; then
+        all_established=false
+        continue
+      fi
+
+      condition="$("$KUBECTL" get crd "$crd" \
+        -o jsonpath='{.status.conditions[?(@.type=="Established")].status}' 2>/dev/null || true)"
+      if [[ "$condition" != "True" ]]; then
+        all_established=false
+      fi
+    done
+
+    if [[ "$all_established" == true ]]; then
+      log "All requested CRDs are Established"
+      return 0
+    fi
+
+    remaining=$(( deadline - $(date +%s) ))
+    if (( remaining <= 0 )); then
+      "$KUBECTL" get crd "$@" 2>/dev/null || true
+      die "Timed out after ${APP_WAIT_TIMEOUT} waiting for CRDs: $*"
+    fi
+
+    sleep "$CRD_WAIT_INTERVAL"
+  done
+}
+
 usage() {
   cat <<'EOF'
 Usage:
-  ./scripts/devboard-k8s-bootstrap.sh apply
-  ./scripts/devboard-k8s-bootstrap.sh delete
+  ./scripts/apply-devboard-k8s.sh apply
+  ./scripts/apply-devboard-k8s.sh delete
 
 Actions:
   apply   Create prerequisites and register Argo CD Applications.
@@ -74,27 +114,22 @@ do_apply() {
   apply_file "$ROOT_DIR/k8s/namespace.yml"
   apply_file "$ROOT_DIR/gitops/cert-manager/namespace.yaml"
   apply_file "$ROOT_DIR/gitops/ollama/ollama-namespace.yaml"
-  apply_file "$ROOT_DIR/gitops/external-dns/external-dns-namespace.yaml"
 
-  log "2/7 - Registering verifier RBAC Application"
-  apply_file "$ROOT_DIR/gitops/argocd/app-verifier-rbac.yaml"
+  log "2/7 - Applying verifier RBAC"
+  apply_file "$ROOT_DIR/gitops/verifier_rbac/"
 
   log "3/7 - Installing cert-manager resources"
   apply_file "$ROOT_DIR/gitops/cert-manager/cert-manager.yaml"
-  log "Waiting for cert-manager CRDs"
-  "$KUBECTL" wait --for=condition=Established \
-    crd/certificates.cert-manager.io \
-    crd/clusterissuers.cert-manager.io \
-    --timeout="$APP_WAIT_TIMEOUT"
+  wait_for_crds \
+    certificates.cert-manager.io \
+    clusterissuers.cert-manager.io
   apply_file "$ROOT_DIR/gitops/cert-manager/clusterissuer.yaml"
 
   log "4/7 - Installing External Secrets Operator through Argo CD"
   apply_file "$ROOT_DIR/gitops/argocd/external-secrets.yaml"
-  log "Waiting for ESO CRDs"
-  "$KUBECTL" wait --for=condition=Established \
-    crd/clustersecretstores.external-secrets.io \
-    crd/externalsecrets.external-secrets.io \
-    --timeout="$APP_WAIT_TIMEOUT"
+  wait_for_crds \
+    clustersecretstores.external-secrets.io \
+    externalsecrets.external-secrets.io
 
   log "Applying ClusterSecretStore and waiting for readiness"
   apply_file "$ROOT_DIR/k8s/external-secrets/cluster-secret-store.yaml"
@@ -152,14 +187,7 @@ do_delete() {
     die "Deletion requires an interactive terminal for confirmation."
   fi
 
-  log "1/5 - Removing the observability ApplicationSet"
-  # Remove the generator first; otherwise it can recreate generated Applications
-  # while the cleanup loop is deleting them.
-  if "$KUBECTL" get applicationset observability-list -n argocd >/dev/null 2>&1; then
-    "$KUBECTL" delete applicationset observability-list -n argocd --wait=true
-  fi
-
-  log "2/5 - Deleting Argo CD Applications (with cascading resource deletion)"
+  log "1/5 - Deleting Argo CD Applications (with cascading resource deletion)"
   # Delete the application that owns k8s/ first, before removing its dependencies.
   delete_argocd_app "devboard-raw"
   delete_argocd_app "external-dns"
@@ -168,29 +196,24 @@ do_delete() {
   delete_argocd_app "observability-tracing"
   delete_argocd_app "ollama"
   delete_argocd_app "external-secrets"
-
-  # ClusterIssuer is applied directly by this script and must be removed while
-  # the cert-manager CRD still exists.
-  delete_file "$ROOT_DIR/gitops/cert-manager/clusterissuer.yaml"
   delete_argocd_app "cert-manager"
 
-  log "3/5 - Removing directly applied External Secrets resources"
+  log "2/5 - Removing directly applied External Secrets resources"
   delete_file "$ROOT_DIR/k8s/external-secrets/postgres-external-secret.yaml"
   delete_file "$ROOT_DIR/k8s/external-secrets/cloudflare-external-secret.yaml"
   delete_file "$ROOT_DIR/k8s/external-secrets/cluster-secret-store.yaml"
 
-  log "4/5 - Removing directly applied Ollama resources"
+  log "3/5 - Removing directly applied Ollama resources"
   delete_file "$ROOT_DIR/gitops/ollama/ollama-deployment.yaml"
   delete_file "$ROOT_DIR/gitops/ollama/ollama-service.yaml"
   delete_file "$ROOT_DIR/gitops/ollama/ollama-pvc.yaml"
 
-  log "5/5 - Removing App Verifier RBAC."
-  delete_file "$ROOT_DIR/gitops/argocd/app-verifier-rbac.yaml"
+  log "4/5 - Removing verifier RBAC"
+  delete_file "$ROOT_DIR/gitops/verifier_rbac/"
 
-  log "Final - Removing bootstrap namespaces"
+  log "5/5 - Removing bootstrap namespaces"
   # Namespace deletion removes remaining namespaced resources in these namespaces.
   delete_file "$ROOT_DIR/gitops/ollama/ollama-namespace.yaml"
-  delete_file "$ROOT_DIR/gitops/external-dns/external-dns-namespace.yaml"
   delete_file "$ROOT_DIR/gitops/cert-manager/namespace.yaml"
   delete_file "$ROOT_DIR/k8s/namespace.yml"
 
