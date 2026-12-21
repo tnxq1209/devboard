@@ -21,6 +21,7 @@ jobs:
               working-directory: ./frontend
             - name: Run Dependency Scan
               run: |
+                set -o pipefail
                 mkdir -p reports
                 npm audit | tee reports/frontend-npm-audit.txt
               working-directory: ./frontend
@@ -43,7 +44,7 @@ jobs:
             - name: Set up Go
               uses: actions/setup-go@v7
               with:
-                go-version: '1.27.3'
+                go-version-file: backend/go.mod
                 cache-dependency-path: ./backend/go.sum
             - name: Verify Go version
               run: |
@@ -59,6 +60,7 @@ jobs:
             - name: Run Dependency Scan
               working-directory: ./backend
               run: |
+                set -o pipefail
                 mkdir -p reports
                 $(go env GOPATH)/bin/govulncheck ./... | tee reports/backend-govulncheck.txt
               continue-on-error: false
@@ -85,6 +87,7 @@ jobs:
         - name: Run dependency scan
           working-directory: ai-service
           run: |
+            set -o pipefail
             mkdir -p ../reports
             pip install pip-audit
             pip-audit -r requirements.txt | tee ../reports/ai-pip-audit.txt

@@ -7,12 +7,12 @@ on:
       - master
     paths:
       - "terraform/**"
-      - ".github/workflows/terraform-ci.yml"
+      - ".github/workflows/terraform.yml"
 
   pull_request:
     paths:
       - "terraform/**"
-      - ".github/workflows/terraform-ci.yml"
+      - ".github/workflows/terraform.yml"
 
   workflow_dispatch:
 

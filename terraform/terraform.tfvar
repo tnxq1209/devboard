@@ -1,0 +1,3 @@
+eks_public_access_cidrs = {
+    47.15.117.170/32,
+  }
