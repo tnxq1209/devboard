@@ -91,7 +91,7 @@ The repository configures:
 - Hadolint for Dockerfiles.
 - Trivy for image vulnerabilities and Terraform configuration.
 - Checkov for Terraform configuration.
-- OWASP ZAP baseline scanning as a manually dispatched workflow.
+- OWASP ZAP baseline scanning after deployment through the reusable `dast.yml` workflow.
 
 Important workflow behavior in the uploaded repository snapshot:
 - Checkov uses `soft_fail: true`.

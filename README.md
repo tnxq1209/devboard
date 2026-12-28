@@ -201,7 +201,7 @@ See [Security](docs/SECURITY.md).
 
 1. The local Compose stack includes frontend, backend and PostgreSQL; the Python AI service is not included in Compose.
 2. Terraform security scans include non-blocking settings (`soft_fail` / `continue-on-error`). A passing workflow does not mean every finding is fixed.
-3. The DAST workflow is manually dispatched and configured not to fail the action on ZAP findings. Treat it as an assessment workflow, not a release gate.
+3. The reusable DAST workflow runs after manifest updates, waits for the configured gateway to return HTTP 200, and runs OWASP ZAP. ZAP findings are currently configured not to fail the workflow.
 4. PostgreSQL backup/restore and persistent-volume recovery must be documented and tested before describing the platform as disaster-recovery ready.
 5. The bootstrap `delete` action removes Kubernetes workloads and namespaces, including persistent-volume claims. Review the warning and current context before using it.
 6. Verify chart versions, action versions, image references, and cloud resource settings against the live repository and AWS account before reproducing the deployment.

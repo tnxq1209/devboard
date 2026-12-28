@@ -39,14 +39,19 @@ jobs:
             - name: Install dependencies
               run: go mod download
               working-directory: ./backend
-            - name: Run go fmt
-              run: go fmt ./...
-              working-directory: ./backend  
+            - name: Check Go formatting
+              run: |
+                unformatted="$(gofmt -l $(git ls-files '*.go'))"
+                if [[ -n "$unformatted" ]]; then
+                  echo "The following Go files need gofmt:"
+                  echo "$unformatted"
+                  exit 1
+                fi
+              working-directory: ./backend
             - name: Run Go Vet
               run: go vet ./...
               working-directory: ./backend
             - name: Running golangci-lint
-              continue-on-error: true
               uses: golangci/golangci-lint-action@v9
               with:
                 working-directory: backend

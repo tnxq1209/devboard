@@ -12,14 +12,13 @@ on:
         branches:
             - master
         paths:
-            - '.github/**'
             - 'backend/**'
             - 'frontend/**'
             - 'ai-service/**'
             - 'sonar-project.properties'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
 
@@ -59,10 +58,11 @@ jobs:
         needs: [build-and-push]
         uses: ./.github/workflows/update-manifest.yml
         secrets: inherit
+        permissions:
+            contents: write
         
     post-deployment-verify:
         needs: [update-manifests]
-        uses: ./.github/workflows/post-deployment-verify.yml
+        uses: ./.github/workflows/dast.yml
         permissions:
             contents: read
-            id-token: write

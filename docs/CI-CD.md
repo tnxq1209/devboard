@@ -99,8 +99,7 @@ GitHub Actions does not directly apply the application manifests as the normal C
 ## 7. Additional workflows
 
 - `terraform.yml`: Terraform formatting, validation, TFLint, Checkov and Trivy configuration scan.
-- `dast.yml`: manually dispatched OWASP ZAP baseline scan against a supplied target.
-- `post-deployment-verify.yml`: reusable post-deployment verification workflow.
+- `dast.yml`: reusable post-deployment gateway readiness check and OWASP ZAP baseline scan.
 
 The DAST workflow currently sets `fail_action: false`. The Terraform workflow has non-blocking settings for some scans. Do not describe these as strict security gates unless the workflow configuration is changed.
 

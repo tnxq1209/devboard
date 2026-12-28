@@ -12,9 +12,8 @@
 | `sonar-scan.yml` | SonarQube analysis |
 | `build-push.yml` | Matrix Docker builds, Hadolint, Trivy, SBOM, push and Cosign signing |
 | `update-manifest.yml` | Cosign verification and Kubernetes image digest updates |
-| `post-deployment-verify.yml` | EKS/Argo CD and verifier RBAC checks |
+| `dast.yml` | Post-deployment gateway readiness check and OWASP ZAP baseline scan |
 | `terraform.yml` | Terraform fmt/validate, TFLint, Checkov and Trivy config scan |
-| `dast.yml` | Manually dispatched OWASP ZAP baseline scan |
 
 ## Main CI flow
 
