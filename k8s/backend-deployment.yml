@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
       - name: devboard-backend
-        image: tnxq1209/devboard-backend@sha256:e1b8adf56a3f80ef6eb808152142e954be4b4c54a6ceda48af38d4f955071443
+        image: tnxq1209/devboard-backend@sha256:daa42cf69ad20f8082583f2aae68fb069d8b072ae589e5e26ea1c57d9a90c5ab
         ports:
           - containerPort: 8080
         env:
